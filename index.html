@@ -1,0 +1,479 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>قائمة المهام اليومية — مع تنبيه صوتي يعمل</title>
+    <style>
+      :root {
+        --bg: #f8fafc;
+        --card: #fff;
+        --accent: #2563eb;
+      }
+      * {
+        box-sizing: border-box;
+        font-family: Segoe UI, Tahoma, Arial, "Noto Kufi Arabic", sans-serif;
+      }
+      body {
+        background: var(--bg);
+        margin: 0;
+        padding: 20px;
+      }
+      .wrap {
+        max-width: 900px;
+        margin: 0 auto;
+      }
+      .card {
+        background: var(--card);
+        padding: 18px;
+        border-radius: 12px;
+        box-shadow: 0 6px 20px rgba(8, 15, 52, 0.06);
+      }
+      h1 {
+        margin: 0 0 12px 0;
+        font-size: 20px;
+      }
+      form {
+        display: flex;
+        gap: 8px;
+        flex-wrap: wrap;
+      }
+      input[type="text"] {
+        flex: 1;
+        padding: 10px;
+        border-radius: 8px;
+        border: 1px solid #e5e7eb;
+      }
+      input[type="time"] {
+        padding: 10px;
+        border-radius: 8px;
+        border: 1px solid #e5e7eb;
+      }
+      input[type="file"] {
+        padding: 6px;
+        border-radius: 8px;
+        border: 1px solid #e5e7eb;
+      }
+      button {
+        background: var(--accent);
+        color: #fff;
+        padding: 10px 14px;
+        border-radius: 8px;
+        border: 0;
+        cursor: pointer;
+      }
+      .tasks {
+        margin-top: 16px;
+        display: grid;
+        gap: 10px;
+      }
+      .task {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        padding: 10px;
+        border-radius: 8px;
+        border: 1px solid #eef2ff;
+      }
+      .meta {
+        flex: 1;
+      }
+      .title {
+        font-weight: 600;
+      }
+      .time {
+        font-size: 13px;
+        color: #6b7280;
+      }
+      .controls {
+        display: flex;
+        gap: 8px;
+        background-color: #000000;
+      }
+      .btn-ghost {
+        background: transparent;
+        border: 1px solid #e5e7eb;
+        padding: 6px 8px;
+        border-radius: 8px;
+        cursor: pointer;
+      }
+      .expired {
+        background: linear-gradient(90deg, #fff7ed, #fff1f2);
+      }
+      .notice {
+        margin-top: 12px;
+        padding: 10px;
+        border-radius: 8px;
+        background: #fff4e5;
+        color: #7a4100;
+      }
+      .hidden {
+        display: none;
+      }
+      .small {
+        font-size: 13px;
+        color: #374151;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="wrap">
+      <div class="card">
+        <h1>قائمة المهام اليومية — منبه يعمل</h1>
+        <form id="taskForm">
+          <input
+            id="taskText"
+            type="text"
+            placeholder="اكتب المهمة هنا..."
+            required
+          />
+          <input id="taskTime" type="time" />
+          <input id="soundFile" type="file" accept="audio/*" />
+          <button type="submit">أضف</button>
+        </form>
+
+        <div class="small">
+          ملاحظة: متصفحات الهاتف/الكمبيوتر تمنع تشغيل الصوت تلقائيًا إلا بعد
+          تفاعل المستخدم (نقرة). إذا لم تسمع النغمة، اضغط زر "تفعيل الصوت"
+          الظاهر أدناه أو تفاعل مع الصفحة.
+        </div>
+
+        <div id="audioNotice" class="notice hidden">
+          لم يتم تشغيل الصوت بسبب إعدادات المتصفح. اضغط
+          <button id="enableAudioBtn" class="btn-ghost">
+            تفعيل الصوت الآن
+          </button>
+          ثم جرّب منبه جديد أو انتظر انتهاء وقت المهمة.
+        </div>
+
+        <div class="stats" style="margin-top: 12px">
+          <span class="small">المهام: <span id="totalCount">0</span></span>
+          &nbsp;&nbsp;
+          <span class="small">المكتملة: <span id="doneCount">0</span></span>
+          &nbsp;&nbsp;
+          <span class="small">المتبقية: <span id="leftCount">0</span></span>
+        </div>
+
+        <div class="tasks" id="tasksContainer"></div>
+
+        <div style="margin-top: 12px" class="small">
+          تنبيه: إذا كانت النغمة كبيرة الحجم جداً قد لا يسمح localStorage
+          بتخزينها. إن حصل ذلك سيستخدم الكود نغمة مؤقتة حتى تعيد اختيار الملف.
+        </div>
+      </div>
+    </div>
+
+    <script>
+      // مفاتيح التخزين
+      const STORAGE_KEY = "daily_tasks_ar_v2";
+      const SOUND_KEY = "userSoundData_v2";
+
+      // عناصر DOM
+      const tasksContainer = document.getElementById("tasksContainer");
+      const form = document.getElementById("taskForm");
+      const taskText = document.getElementById("taskText");
+      const taskTime = document.getElementById("taskTime");
+      const soundFile = document.getElementById("soundFile");
+      const audioNotice = document.getElementById("audioNotice");
+      const enableAudioBtn = document.getElementById("enableAudioBtn");
+      const totalCount = document.getElementById("totalCount");
+      const doneCount = document.getElementById("doneCount");
+      const leftCount = document.getElementById("leftCount");
+
+      // حالة التطبيق
+      let tasks = JSON.parse(localStorage.getItem(STORAGE_KEY) || "[]");
+      let userSoundData = localStorage.getItem(SOUND_KEY) || null; // data:audio/..;base64,... or null
+      let audioEnabledByUser = false; // هل ضغط المستخدم زر لتفعيل الصوت؟
+
+      // صوت افتراضي (رابط آمن)
+      const DEFAULT_SOUND =
+        "https://actions.google.com/sounds/v1/alarms/alarm_clock.ogg";
+
+      // قراءة ملف الصوت وتحويله إلى data URL (للتخزين إن أمكن)
+      soundFile.addEventListener("change", (e) => {
+        const file = e.target.files[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = () => {
+          const dataUrl = reader.result; // 'data:audio/...?base64,...'
+          // حاول حفظه في localStorage، وإذا فشل احتفظ به كـ objectURL مؤقت
+          try {
+            localStorage.setItem(SOUND_KEY, dataUrl);
+            userSoundData = dataUrl;
+            alert("تم حفظ النغمة (ستبقى بعد إعادة تحميل الصفحة)");
+          } catch (err) {
+            // حجم كبير جداً
+            userSoundData = URL.createObjectURL(file);
+            alert(
+              "ملف كبير — سيعمل الآن ولكن لن يبقى بعد إعادة تحميل الصفحة. إذا أردت الحفظ اختر ملف أصغر."
+            );
+          }
+        };
+        reader.readAsDataURL(file);
+      });
+
+      // زر التفعيل يحاول تشغيل النغمات الحالية (gesture مهم)
+      enableAudioBtn.addEventListener("click", async () => {
+        audioEnabledByUser = true;
+        audioNotice.classList.add("hidden");
+        // حاول تشغيل نغمة قصيرة لتخطي قيود المتصفح
+        try {
+          const a = new Audio(userSoundData || DEFAULT_SOUND);
+          await a.play();
+          a.pause();
+          a.currentTime = 0;
+          // بعد التفعيل: إذا كان هناك مهام منتهية لم تُشغّل الصوت بسبب الحظر، شغلها
+          tasks.forEach((t) => {
+            if (t.expired && !t.alerting && !t.done) startAlertForTask(t.id);
+          });
+        } catch (e) {
+          console.warn("فشل التفعيل:", e);
+          alert(
+            "فشل تفعيل الصوت — حاول التفاعل مع الصفحة لمرة واحدة (لمس/نقرة) أو اختر ملف صوت أصغر."
+          );
+        }
+      });
+
+      // حفظ واسترجاع
+      function save() {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(tasks));
+        renderStats();
+      }
+
+      // إضافة مهمة
+      function addTask(text, timeStr) {
+        const id = Date.now() + Math.random().toString(36).slice(2, 6);
+        let deadline = null;
+        if (timeStr) {
+          const [hh, mm] = timeStr.split(":").map(Number);
+          const now = new Date();
+          const d = new Date(
+            now.getFullYear(),
+            now.getMonth(),
+            now.getDate(),
+            hh,
+            mm,
+            0
+          );
+          if (d.getTime() < now.getTime()) d.setDate(d.getDate() + 1); // إذا الوقت أقل من الآن اعتبره لليوم التالي
+          deadline = d.getTime();
+        }
+        const task = {
+          id,
+          text,
+          deadline,
+          done: false,
+          expired: false,
+          alerting: false,
+        };
+        tasks.push(task);
+        save();
+        renderTasks();
+      }
+
+      // بدء التنبيه (حلقة صوتية) لمهمة محددة
+      function startAlertForTask(id) {
+        const t = tasks.find((x) => x.id === id);
+        if (!t || t.alerting || t.done) return;
+        t.alerting = true;
+        // انشئ عنصر صوت
+        try {
+          const src = userSoundData || DEFAULT_SOUND;
+          const audio = new Audio(src);
+          audio.loop = true;
+          // حاول التشغيل
+          audio
+            .play()
+            .then(() => {
+              t._audio = audio; // نخزن المؤشر لتوقيفه لاحقاً
+            })
+            .catch((err) => {
+              // لو منع المتصفح التشغيل بدون تفاعل المستخدم، أظهر رسالة التفعيل
+              console.warn("play blocked:", err);
+              audioNotice.classList.remove("hidden");
+              t.alerting = false; // لم يبدأ
+            });
+        } catch (e) {
+          console.warn("خطأ تشغيل الصوت", e);
+          audioNotice.classList.remove("hidden");
+          t.alerting = false;
+        }
+        save();
+        renderTasks();
+      }
+
+      function stopAlertForTask(id) {
+        const t = tasks.find((x) => x.id === id);
+        if (!t) return;
+        if (t._audio) {
+          try {
+            t._audio.pause();
+            t._audio.currentTime = 0;
+          } catch (e) {}
+          delete t._audio;
+        }
+        t.alerting = false;
+        t.expired = false;
+        save();
+        renderTasks();
+      }
+
+      function toggleDone(id) {
+        const t = tasks.find((x) => x.id === id);
+        if (!t) return;
+        t.done = !t.done;
+        // لو كانت تشتغل نغمة أوقفها
+        if (t._audio) {
+          try {
+            t._audio.pause();
+            t._audio.currentTime = 0;
+          } catch (e) {}
+          delete t._audio;
+        }
+        t.alerting = false;
+        save();
+        renderTasks();
+      }
+
+      function deleteTask(id) {
+        const t = tasks.find((x) => x.id === id);
+        if (t && t._audio) {
+          try {
+            t._audio.pause();
+            t._audio.currentTime = 0;
+          } catch (e) {}
+        }
+        tasks = tasks.filter((x) => x.id !== id);
+        save();
+        renderTasks();
+      }
+
+      // رسم المهام
+      function renderTasks() {
+        tasksContainer.innerHTML = "";
+        if (tasks.length === 0) {
+          tasksContainer.innerHTML =
+            '<div class="small">لا توجد مهام. أضف مهمة جديدة.</div>';
+          renderStats();
+          return;
+        }
+        tasks.forEach((t) => {
+          const el = document.createElement("div");
+          el.className =
+            "task" +
+            (t.done ? " done" : "") +
+            (t.deadline && t.deadline < Date.now() && !t.done
+              ? " expired"
+              : "");
+
+          const meta = document.createElement("div");
+          meta.className = "meta";
+          const title = document.createElement("div");
+          title.className = "title";
+          title.textContent = t.text;
+          const time = document.createElement("div");
+          time.className = "time";
+          if (t.deadline) {
+            const d = new Date(t.deadline);
+            time.textContent = `الموعد: ${d
+              .getHours()
+              .toString()
+              .padStart(2, "0")}:${d
+              .getMinutes()
+              .toString()
+              .padStart(2, "0")} — `;
+            const rem = document.createElement("span");
+            rem.className = "remaining";
+            rem.dataset.id = t.id;
+            time.appendChild(rem);
+          } else {
+            time.textContent = "بدون وقت محدد";
+          }
+          meta.appendChild(title);
+          meta.appendChild(time);
+
+          const controls = document.createElement("div");
+          controls.className = "controls";
+          const doneBtn = document.createElement("button");
+          doneBtn.className = "btn-ghost";
+          doneBtn.textContent = t.done ? "إلغاء" : "تم";
+          doneBtn.onclick = () => toggleDone(t.id);
+          const stopBtn = document.createElement("button");
+          stopBtn.className = "btn-ghost";
+          stopBtn.textContent = "إيقاف صوت";
+          stopBtn.onclick = () => stopAlertForTask(t.id);
+          const delBtn = document.createElement("button");
+          delBtn.className = "btn-ghost";
+          delBtn.textContent = "حذف";
+          delBtn.onclick = () => {
+            if (confirm("هل تريد حذف هذه المهمة؟")) deleteTask(t.id);
+          };
+          controls.appendChild(doneBtn);
+          controls.appendChild(stopBtn);
+          controls.appendChild(delBtn);
+
+          el.appendChild(meta);
+          el.appendChild(controls);
+          tasksContainer.appendChild(el);
+        });
+        renderStats();
+      }
+
+      function renderStats() {
+        totalCount.textContent = tasks.length;
+        doneCount.textContent = tasks.filter((t) => t.done).length;
+        leftCount.textContent = tasks.filter((t) => !t.done).length;
+      }
+
+      // تحديث العد التنازلي وفحص انتهاء المواعيد
+      function formatRemaining(ms) {
+        if (ms <= 0) return "انتهى الوقت";
+        const s = Math.floor(ms / 1000);
+        const hh = Math.floor(s / 3600);
+        const mm = Math.floor((s % 3600) / 60);
+        const ss = s % 60;
+        if (hh > 0) return `${hh} س ${mm} د ${ss} ث`;
+        if (mm > 0) return `${mm} د ${ss} ث`;
+        return `${ss} ث`;
+      }
+
+      function updateTimers() {
+        const now = Date.now();
+        tasks.forEach((t) => {
+          if (!t.deadline) return;
+          const remMs = t.deadline - now;
+          const span = document.querySelector(`.remaining[data-id='${t.id}']`);
+          if (span) span.textContent = formatRemaining(remMs);
+          if (remMs <= 0 && !t.expired && !t.done) {
+            t.expired = true;
+            // ابدأ التنبيه — إن تعذر التشغيل سيظهر زر التفعيل
+            startAlertForTask(t.id);
+            save();
+          }
+        });
+      }
+
+      // إعداد الأحداث
+      form.addEventListener("submit", (e) => {
+        e.preventDefault();
+        const text = taskText.value.trim();
+        const time = taskTime.value || "";
+        if (!text) return;
+        addTask(text, time);
+        taskText.value = "";
+        taskTime.value = "";
+      });
+
+      // تهيئة أولية
+      renderTasks();
+      updateTimers();
+      setInterval(updateTimers, 1000);
+
+      // ملاحظات للمستخدم: لماذا لم تعمل النغمة سابقاً؟
+      // - لأن المتصفحات تمنع تشغيل الصوت تلقائياً إلا بعد تفاعل المستخدم.
+      // - لأننا كنا نخزن object URL (غير صالح بعد إعادة التحميل). الآن نستخدم dataURL إن أمكن.
+      // - إذا لم تعمل النغمة: اضغط "تفعيل الصوت الآن" أو تفاعل مع الصفحة (نقرة/لمس)، وتأكد من صوت الجهاز غير مكتوم.
+    </script>
+  </body>
+</html>
